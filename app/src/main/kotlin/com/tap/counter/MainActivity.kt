@@ -212,14 +212,12 @@ class MainActivity : ComponentActivity() {
             TapCounterTheme(themeMode = settings.themeMode, appPalette = settings.appPalette, amoledBlack = settings.amoledBlack) {
                 val navController = rememberNavController()
                 
-                // Box background covers the entire screen including behind transparent system bars
                 Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     
                     NavHost(
                         modifier = Modifier.fillMaxSize(),
                         navController = navController, 
                         startDestination = "main",
-                        // STRICT CONTAINER SLIDE: 100% stable, no diagonal bounds glitch, no overshoot spring.
                         enterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Left, animationSpec = tween(400, easing = FastOutSlowInEasing)) },
                         exitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Left, animationSpec = tween(400, easing = FastOutSlowInEasing)) },
                         popEnterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Right, animationSpec = tween(400, easing = FastOutSlowInEasing)) },
@@ -242,9 +240,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (volumeBtnEnabled) {
-            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) { volumeEventFlow.tryEmit(1); return true } 
-            else if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) { volumeEventFlow.tryEmit(-1); return true }
+        if (volumeBtnEnabled && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (event?.repeatCount == 0) {
+                if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                    volumeEventFlow.tryEmit(1)
+                } else {
+                    volumeEventFlow.tryEmit(-1)
+                }
+            }
+            return true 
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -292,7 +296,10 @@ fun MainScreen(
             viewModel.increment()
             val newDisplay = if (settings.loopMode && !settings.continueAfterLimit && settings.loopInterval > 0) (viewModel.rawTaps * actualMultiplier) % settings.loopInterval else (viewModel.rawTaps * actualMultiplier)
             val speakCount = if (settings.loopMode && !settings.continueAfterLimit && newDisplay == 0) 0 else newDisplay
-            if (settings.isSoundEnabled) tts?.speak(speakCount.toString(), TextToSpeech.QUEUE_FLUSH, null, null)
+            if (settings.isSoundEnabled) {
+                val textToSpeak = if (settings.ttsLanguage == "hi" && speakCount == 9) "नौ" else speakCount.toString()
+                tts?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, null)
+            }
             playVibration()
         }
     }
@@ -301,34 +308,37 @@ fun MainScreen(
         if (!viewModel.isLocked && viewModel.rawTaps > 0) {
             viewModel.decrement()
             val newDisplay = if (settings.loopMode && !settings.continueAfterLimit && settings.loopInterval > 0) (viewModel.rawTaps * actualMultiplier) % settings.loopInterval else (viewModel.rawTaps * actualMultiplier)
-            if (settings.isSoundEnabled) tts?.speak(newDisplay.toString(), TextToSpeech.QUEUE_FLUSH, null, null)
+            if (settings.isSoundEnabled) {
+                val textToSpeak = if (settings.ttsLanguage == "hi" && newDisplay == 9) "नौ" else newDisplay.toString()
+                tts?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, null)
+            }
             playVibration()
         }
     }
 
+    val currentHandleTap by rememberUpdatedState(handleTap)
+    val currentHandleReverse by rememberUpdatedState(handleReverse)
+
     LaunchedEffect(Unit) {
         volumeEventFlow.collect { action ->
-            if (action == 1) handleTap() else if (action == -1) handleReverse()
+            if (action == 1) currentHandleTap()
+            else if (action == -1) currentHandleReverse()
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            // Insets padding applied here so the screen content doesn't overlap system bars, 
-            // but the background of NavHost (behind this) stays edge-to-edge.
             .windowInsetsPadding(WindowInsets.systemBars) 
             .clickable(interactionSource = bgInteractionSource, indication = null, onClick = handleTap), 
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         MainHeader(onSettingsClick = { onSettingsNavigate("") })
         
-        // Exact Proportional Sizing using BoxWithConstraints. No .scale() modifications.
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            // stable math constraints: max 350dp, but responsive to small screens/split mode.
             val targetSize = minOf(maxWidth * 0.85f, maxHeight * 0.6f, 350.dp)
 
             Box(
@@ -412,8 +422,7 @@ fun MorphingTapIndicator(size: Dp, count: Int, rawTaps: Int, loopCycles: Int, is
     val shape = MorphShapes[shapeIndex]
     val off = if (isPressed) 15f else 0f
     
-    // Size multiplier completely removed to prevent glitches. Math adjusts directly to Dp size passed inside.
-    val basePxRatio = size.value / 350f // Used to proportionally downscale internal text and paddings if size shrinks
+    val basePxRatio = size.value / 350f 
 
     val ts by animateDpAsState(((shape[0] - off) * basePxRatio).coerceAtLeast(0f).dp, BouncySpring, label="ts")
     val te by animateDpAsState(((shape[1] - off) * basePxRatio).coerceAtLeast(0f).dp, BouncySpring, label="te")
