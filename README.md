@@ -1,50 +1,43 @@
 # 👆 Tap Count 
 
-A highly optimized, feature-rich, and beautifully animated Tap Counter application for Android. Built entirely with **Kotlin** and **Jetpack Compose**, this app focuses on absolute precision, system-driven architecture, and a flawless Edge-to-Edge user experience.
+A beautifully minimal, fast, and feature-rich tap counter app for Android. Whether you are counting inventory, tracking habits, chanting mantras, or doing repetitive tasks, Tap Count provides a seamless and distraction-free experience.
 
-## ✨ Key Features
+## ✨ Features
 
-### 🎯 Advanced Counting Logic
-* **Multi-Tap Support:** Increase counts by custom multiplier values (e.g., +5, +10).
-* **Smart Loop Mode:** Auto-reset the counter upon reaching a specific limit, keeping track of total loop cycles.
-* **Keep Counting:** Option to track total taps while displaying loop milestones seamlessly.
-* **Absolute Precision:** Mathematical state management ensures reverse counting and loop cycles never desync.
+### 🎯 Smart Counting Modes
+* **Classic Tap:** Simple and reliable counting.
+* **Multi-Tap:** Need to count in batches? Increase your count by custom values (e.g., +2, +5, +10) with a single tap.
+* **Loop Mode:** Set a target limit. The app will auto-reset and keep track of how many loops/cycles you've completed.
+* **Keep Counting:** Track your continuous total while still hitting loop milestones.
 
-### 🗣️ Intelligent Accessibility & TTS
-* **Neural TTS Engine:** Filters out robotic fallback voices in favor of premium, natural-sounding local voices.
-* **Multi-Language Support:** Localized voice announcements (English, Hindi, Spanish, French, German).
-* **Rapid Queue Flush:** Keeps up with extreme tapping speeds without audio overlap or lag.
-* **Custom Interceptors:** Bypasses native Android TTS bugs (e.g., the Hindi '9' English pronunciation bug) with dynamic text replacement.
+### 🗣️ Natural Voice Announcements
+* **Human-Like Voice:** High-quality, natural-sounding voice announcements that speak your count aloud.
+* **Multi-Language:** Choose from English, Hindi, Spanish, French, or German.
+* **Zero Lag:** Keeps up with your tapping speed, no matter how fast you go.
 
-### 🎛️ Hardware Integration
-* **Volume Key Mapping:** Count seamlessly using physical volume buttons.
-* **Hardware Auto-Repeat Fix:** Implements `repeatCount == 0` logic to prevent accidental machine-gun counting when holding volume keys.
-* **Haptic Feedback:** Dynamic vibration pulses mapped to device capabilities (VibratorManager for Android 12+).
+### 🎛️ Effortless Controls
+* **Volume Key Counting:** Count without even looking at your screen using the physical volume buttons.
+* **Haptic Feedback:** Satisfying vibration pulses for every tap to confirm your count.
+* **Screen Awake:** Built-in option to prevent your phone from sleeping while you are counting.
 
-### 🎨 Flagship UI / UX
-* **True Edge-to-Edge:** Deep system-bar integration with transparent navigation and status bars.
-* **Extreme Responsiveness:** Dynamic proportional scaling (`scaleFactor`) ensures the UI never cuts off, overlaps, or breaks—even in extreme Split-Screen or Pop-up window modes.
-* **Expressive Animations:** Utilizes Material 3 `FastOutSlowInEasing` and custom spring physics for morphing indicators, pill toggles, and seamless screen transitions.
-* **Theming & Palettes:** Features Dynamic Colors, AMOLED Pure Black mode, and custom handcrafted palettes (Catppuccin, Ocean, Sunset).
+### 🎨 Stunning User Interface
+* **Edge-to-Edge Design:** A modern, immersive screen experience.
+* **Responsive Layout:** Works flawlessly in Split-Screen and Pop-up window modes.
+* **Custom Themes:** Choose from Dynamic System Colors or handcrafted palettes (Catppuccin, Ocean, Sunset).
+* **AMOLED Dark Mode:** Pure black background option to save battery and reduce eye strain.
 
-## 🛠️ Technical Architecture
+## 🚀 Download & Install
+*(Add your Google Play Store link or APK download link here)*
 
-This project is built avoiding "hacks" in favor of clean, system-driven Android development principles.
+## 📸 Screenshots
+*(Add a visual preview of your app here)*
 
-* **UI Toolkit:** 100% Jetpack Compose
-* **Language:** Kotlin (Targeting JVM 17)
-* **State Management:** `ViewModel` combined with `StateFlow` for unidirectional data flow (UDF) and safe state persistence.
-* **Local Storage:** `Preferences DataStore` for asynchronous, safe, and lightning-fast settings persistence.
-* **Navigation:** Navigation Compose with expressive transition animations.
-* **SDK Target:** Android 15 (API 35/36 Ready)
+| Home Screen | Appearance Settings | Counting Logic | Advanced Controls |
+| :---: | :---: | :---: | :---: |
+| <img src="link_to_image_1" width="200"/> | <img src="link_to_image_2" width="200"/> | <img src="link_to_image_3" width="200"/> | <img src="link_to_image_4" width="200"/> |
 
-## 🚀 Getting Started
+## 🤝 Feedback & Support
+If you have any suggestions, feature requests, or run into any issues, feel free to open an issue or reach out!
 
-### Prerequisites
-* Android Studio (Latest Stable / Ladybug)
-* JDK 17
-
-### Installation
-1. Clone the repository:
-   ```bash
-   git clone [https://github.com/yourusername/TapCount.git](https://github.com/yourusername/TapCount.git)
+## 📄 License
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
