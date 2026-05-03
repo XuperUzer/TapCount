@@ -1,4 +1,7 @@
-package com.tap.counter.ui.theme
+/* * Copyright (c) 2026 Niraj Sharma (@XuperUzer). All rights reserved.
+ * Licensed under the Apache License, Version 2.0.
+ */
+ package com.tap.counter.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

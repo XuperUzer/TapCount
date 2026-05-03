@@ -1,4 +1,7 @@
-package com.tap.counter
+/* * Copyright (c) 2026 Niraj Sharma (@XuperUzer). All rights reserved.
+ * Licensed under the Apache License, Version 2.0.
+ */
+ package com.tap.counter
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -12,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward // <-- Added this import
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -64,6 +68,7 @@ object SettingsKeys {
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit, 
+    onAboutNavigate: () -> Unit, // <-- ADDED THIS LINE
     settings: AppSettings, 
     dataStore: DataStore<Preferences>, 
     highlight: String = ""
@@ -353,7 +358,21 @@ fun SettingsScreen(
             SettingsCard {
                 SettingsItem(icon = Icons.Filled.Lightbulb, title = "SCREEN AWAKE", subtitle = "Prevent display dimming", onClick = { editSetting(SettingsKeys.SCREEN_AWAKE, !settings.isKeepScreenOn) }, control = { DisplayOnlySwitch(checked = settings.isKeepScreenOn) })
                 SettingsDivider()
-                SettingsItem(icon = Icons.Filled.Info, title = "VERSION", subtitle = "1.0", control = null, onClick = null)
+                // <-- CHANGED THIS ITEM -->
+                SettingsItem(
+                    icon = Icons.Filled.Info, 
+                    title = "ABOUT", 
+                    subtitle = "Version, License & Developer Info", 
+                    onClick = onAboutNavigate,
+                    control = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Open About",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
             }
         }
 

@@ -1,4 +1,7 @@
-package com.tap.counter
+/* * Copyright (c) 2026 Niraj Sharma (@XuperUzer). All rights reserved.
+ * Licensed under the Apache License, Version 2.0.
+ */
+ package com.tap.counter
 
 import android.app.Activity
 import android.content.Context
@@ -58,6 +61,9 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 val Context.dataStore by preferencesDataStore(name = "tap_settings")
+
+// Constant for easy app version management across screens
+const val APP_VERSION = "10.0.0" 
 
 data class AppSettings(
     val themeMode: Int = 2,
@@ -278,8 +284,20 @@ class MainActivity : ComponentActivity() {
                             arguments = listOf(navArgument("highlight") { defaultValue = ""; type = NavType.StringType })
                         ) { backStackEntry ->
                             val highlight = backStackEntry.arguments?.getString("highlight") ?: ""
-                            // Assuming SettingsScreen is defined elsewhere in your package
-                            SettingsScreen(onBack = { navController.popBackStack() }, settings = settings, dataStore = dataStore, highlight = highlight)
+                            
+                            // UPDATED: Now passing onAboutNavigate to SettingsScreen
+                            SettingsScreen(
+                                onBack = { navController.popBackStack() }, 
+                                onAboutNavigate = { navController.navigate("about") }, // <-- Added routing logic
+                                settings = settings, 
+                                dataStore = dataStore, 
+                                highlight = highlight
+                            )
+                        }
+                        
+                        // ADDED: New route for the AboutScreen
+                        composable("about") {
+                            AboutScreen(onBack = { navController.popBackStack() })
                         }
                     }
                 }
