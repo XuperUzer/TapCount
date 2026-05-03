@@ -46,7 +46,7 @@
 
 | 🏠 Main Counter | 🎨 Appearance Settings | ⚡ Multi-Tap Mode | 🔁 Loop Mode |
 | :---: | :---: | :---: | :---: |
-| <img src="./screenshots/Main_home.png" width="200"/> | <img src="./screenshots/Main_settings.png" width="200"/> | <img src="./screenshots/Home_multitap.png" width="200"/> | <img src="./screenshots/Home_loopmode.png" width="200"/> |
+| <img src="./screenshots/Main_home.png" width="200"/> | <img src="./screenshots/Home_loopmode.png" width="200"/> | <img src="./screenshots/Home_multitap.png" width="200"/> | <img src="./screenshots/Main_settings.png" width="200"/> |
 
 ---
 
