@@ -44,9 +44,9 @@
 
 ## 📸 App Showcase
 
-| 🏠 Main Counter | 🎨 Appearance Settings | ⚡ Multi-Tap Mode | 🔁 Loop Mode |
+| 🏠 Counter | 🔁 Loop Mode | ⚡ Multi-Tap | 🎨 Settings |
 | :---: | :---: | :---: | :---: |
-| <img src="./screenshots/Main_home.png" width="200"/> | <img src="./screenshots/Home_loopmode.png" width="200"/> | <img src="./screenshots/Home_multitap.png" width="200"/> | <img src="./screenshots/Main_settings.png" width="200"/> |
+| <img src="./screenshots/Main_home.png" width="220"/> | <img src="./screenshots/Home_loopmode.png" width="220"/> | <img src="./screenshots/Home_multitap.png" width="220"/> | <img src="./screenshots/Main_settings.png" width="220"/> |
 
 ---
 
