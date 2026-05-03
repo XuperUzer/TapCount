@@ -353,7 +353,7 @@ fun SettingsScreen(
             SettingsCard {
                 SettingsItem(icon = Icons.Filled.Lightbulb, title = "SCREEN AWAKE", subtitle = "Prevent display dimming", onClick = { editSetting(SettingsKeys.SCREEN_AWAKE, !settings.isKeepScreenOn) }, control = { DisplayOnlySwitch(checked = settings.isKeepScreenOn) })
                 SettingsDivider()
-                SettingsItem(icon = Icons.Filled.Info, title = "VERSION", subtitle = "10.0.0", control = null, onClick = null)
+                SettingsItem(icon = Icons.Filled.Info, title = "VERSION", subtitle = "1.0", control = null, onClick = null)
             }
         }
 

@@ -44,11 +44,9 @@
 
 ## 📸 App Showcase
 
-*(Add your actual screenshot links below)*
-
-| 🏠 Main Counter | 🎨 Themes & Appearance | ⚙️ Smart Logic | 🔊 Controls & Voice |
+| 🏠 Main Counter | 🎨 Appearance Settings | ⚡ Multi-Tap Mode | 🔁 Loop Mode |
 | :---: | :---: | :---: | :---: |
-| <img src="https://via.placeholder.com/250x500.png?text=Main+Screen" width="200"/> | <img src="https://via.placeholder.com/250x500.png?text=Settings+Appearance" width="200"/> | <img src="https://via.placeholder.com/250x500.png?text=Counting+Logic" width="200"/> | <img src="https://via.placeholder.com/250x500.png?text=Controls" width="200"/> |
+| <img src="./screenshots/Main_home.png" width="200"/> | <img src="./screenshots/Main_settings.png" width="200"/> | <img src="./screenshots/Home_multitap.png" width="200"/> | <img src="./screenshots/Home_loopmode.png" width="200"/> |
 
 ---
 

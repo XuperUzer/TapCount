@@ -2,6 +2,8 @@ package com.tap.counter
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.*
 import android.speech.tts.TextToSpeech
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.*
 import androidx.core.view.WindowCompat
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -91,16 +94,42 @@ val Context.appSettingsFlow: Flow<AppSettings>
         )
     }
 
-class MainViewModel : ViewModel() {
-    var rawTaps by mutableIntStateOf(0)
+// FIX 5: Process Death Survival using SavedStateHandle
+class MainViewModel(private val savedStateHandle: SavedStateHandle) : ViewModel() {
+    var rawTaps by mutableIntStateOf(savedStateHandle.get<Int>("raw_taps") ?: 0)
         private set
-    var isLocked by mutableStateOf(false)
+    var isLocked by mutableStateOf(savedStateHandle.get<Boolean>("is_locked") ?: false)
         private set
 
-    fun increment() { if (!isLocked) rawTaps++ }
-    fun decrement() { if (!isLocked && rawTaps > 0) rawTaps-- }
-    fun reset() { if (!isLocked) rawTaps = 0 }
-    fun toggleLock() { isLocked = !isLocked }
+    fun increment() { 
+        if (!isLocked) {
+            rawTaps++
+            savedStateHandle["raw_taps"] = rawTaps
+        } 
+    }
+    fun decrement() { 
+        if (!isLocked && rawTaps > 0) {
+            rawTaps--
+            savedStateHandle["raw_taps"] = rawTaps
+        } 
+    }
+    fun reset() { 
+        if (!isLocked) {
+            rawTaps = 0
+            savedStateHandle["raw_taps"] = rawTaps
+        } 
+    }
+    fun toggleLock() { 
+        isLocked = !isLocked
+        savedStateHandle["is_locked"] = isLocked
+    }
+}
+
+// FIX 2 Helper: Safe Context Unwrapping
+tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 val MorphShapes = arrayOf(
@@ -146,12 +175,15 @@ fun TapCounterTheme(themeMode: Int, appPalette: String, amoledBlack: Boolean, co
     
     if (darkTheme && amoledBlack) colorScheme = colorScheme.copy(background = Color.Black, surface = Color.Black)
     
+    // FIX 2: Safely apply window insets
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as Activity).window
-            val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.isAppearanceLightStatusBars = !darkTheme
-            insetsController.isAppearanceLightNavigationBars = !darkTheme
+            val window = view.context.findActivity()?.window
+            if (window != null) {
+                val insetsController = WindowCompat.getInsetsController(window, view)
+                insetsController.isAppearanceLightStatusBars = !darkTheme
+                insetsController.isAppearanceLightNavigationBars = !darkTheme
+            }
         }
     }
 
@@ -169,6 +201,19 @@ fun rememberTTS(context: Context, languageCode: String): TextToSpeech? {
                 scope.launch(Dispatchers.IO) {
                     val locale = Locale.forLanguageTag(languageCode)
                     tts?.language = locale
+                    
+                    // NEW: TTS Optimization (Attributes & Warm-up)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        val audioAttributes = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                        tts?.setAudioAttributes(audioAttributes)
+                        
+                        // Speak an empty string to warm up the engine silently
+                        tts?.speak("", TextToSpeech.QUEUE_FLUSH, null, "warmup")
+                    }
+
                     try {
                         val voices = tts?.voices
                         if (voices != null) {
@@ -182,6 +227,7 @@ fun rememberTTS(context: Context, languageCode: String): TextToSpeech? {
                             if (bestLocalVoices.isNotEmpty()) { tts?.voice = bestLocalVoices.first() }
                         }
                     } catch (e: Exception) { e.printStackTrace() }
+                    
                     tts?.setSpeechRate(1.1f) 
                     tts?.setPitch(1.0f) 
                 }
@@ -207,13 +253,14 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val settings by appSettingsFlow.collectAsState(initial = AppSettings())
+            // FIX 1: Remember the flow to prevent massive memory/CPU leaks on recomposition
+            val settingsFlow = remember { appSettingsFlow }
+            val settings by settingsFlow.collectAsState(initial = AppSettings())
 
             TapCounterTheme(themeMode = settings.themeMode, appPalette = settings.appPalette, amoledBlack = settings.amoledBlack) {
                 val navController = rememberNavController()
                 
                 Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    
                     NavHost(
                         modifier = Modifier.fillMaxSize(),
                         navController = navController, 
@@ -231,6 +278,7 @@ class MainActivity : ComponentActivity() {
                             arguments = listOf(navArgument("highlight") { defaultValue = ""; type = NavType.StringType })
                         ) { backStackEntry ->
                             val highlight = backStackEntry.arguments?.getString("highlight") ?: ""
+                            // Assuming SettingsScreen is defined elsewhere in your package
                             SettingsScreen(onBack = { navController.popBackStack() }, settings = settings, dataStore = dataStore, highlight = highlight)
                         }
                     }
@@ -252,6 +300,24 @@ class MainActivity : ComponentActivity() {
         }
         return super.onKeyDown(keyCode, event)
     }
+
+    // FIX 4: Complete the hardware key consumption to stop the system UI from popping up
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (volumeBtnEnabled && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            return true 
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+}
+
+// Helper function to keep math clean
+fun calculateDisplay(raw: Int, isMulti: Boolean, mult: Int, isLoop: Boolean, limit: Int, cont: Boolean): Int {
+    val absTotal = raw * (if (isMulti) mult else 1)
+    if (isLoop && !cont && limit > 0) {
+        // FIX 3: Proper Modulo math to ensure the target number is hit before rolling to 1
+        return if (absTotal == 0) 0 else ((absTotal - 1) % limit) + 1
+    }
+    return absTotal
 }
 
 @Composable
@@ -264,7 +330,8 @@ fun MainScreen(
     val view = LocalView.current
     val bgInteractionSource = remember { MutableInteractionSource() }
     
-    val settings by context.appSettingsFlow.collectAsState(initial = AppSettings())
+    val settingsFlow = remember { context.appSettingsFlow }
+    val settings by settingsFlow.collectAsState(initial = AppSettings())
     val tts = rememberTTS(context, settings.ttsLanguage)
     
     val vibrator = remember {
@@ -281,7 +348,8 @@ fun MainScreen(
 
     val actualMultiplier = if (settings.multiTapEnabled) settings.multiplier else 1
     val absoluteTotalCount = viewModel.rawTaps * actualMultiplier
-    val displayCount = if (settings.loopMode && !settings.continueAfterLimit && settings.loopInterval > 0) absoluteTotalCount % settings.loopInterval else absoluteTotalCount
+    
+    val displayCount = calculateDisplay(viewModel.rawTaps, settings.multiTapEnabled, settings.multiplier, settings.loopMode, settings.loopInterval, settings.continueAfterLimit)
     val loopCycles = if (settings.loopMode && settings.loopInterval > 0) absoluteTotalCount / settings.loopInterval else 0
 
     val playVibration = {
@@ -294,10 +362,10 @@ fun MainScreen(
     val handleTap = {
         if (!viewModel.isLocked) {
             viewModel.increment()
-            val newDisplay = if (settings.loopMode && !settings.continueAfterLimit && settings.loopInterval > 0) (viewModel.rawTaps * actualMultiplier) % settings.loopInterval else (viewModel.rawTaps * actualMultiplier)
-            val speakCount = if (settings.loopMode && !settings.continueAfterLimit && newDisplay == 0) 0 else newDisplay
+            val newDisplay = calculateDisplay(viewModel.rawTaps, settings.multiTapEnabled, settings.multiplier, settings.loopMode, settings.loopInterval, settings.continueAfterLimit)
+            
             if (settings.isSoundEnabled) {
-                val textToSpeak = if (settings.ttsLanguage == "hi" && speakCount == 9) "नौ" else speakCount.toString()
+                val textToSpeak = if (settings.ttsLanguage == "hi" && newDisplay == 9) "नौ" else newDisplay.toString()
                 tts?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, null)
             }
             playVibration()
@@ -307,7 +375,8 @@ fun MainScreen(
     val handleReverse = {
         if (!viewModel.isLocked && viewModel.rawTaps > 0) {
             viewModel.decrement()
-            val newDisplay = if (settings.loopMode && !settings.continueAfterLimit && settings.loopInterval > 0) (viewModel.rawTaps * actualMultiplier) % settings.loopInterval else (viewModel.rawTaps * actualMultiplier)
+            val newDisplay = calculateDisplay(viewModel.rawTaps, settings.multiTapEnabled, settings.multiplier, settings.loopMode, settings.loopInterval, settings.continueAfterLimit)
+            
             if (settings.isSoundEnabled) {
                 val textToSpeak = if (settings.ttsLanguage == "hi" && newDisplay == 9) "नौ" else newDisplay.toString()
                 tts?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, null)
