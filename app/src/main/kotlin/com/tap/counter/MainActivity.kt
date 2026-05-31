@@ -1,22 +1,28 @@
-/* * Copyright (c) 2026 Niraj Sharma (@XuperUzer). All rights reserved.
- * Licensed under the Apache License, Version 2.0.
- */
- package com.tap.counter
+package com.tap.counter
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
-import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.*
-import android.speech.tts.TextToSpeech
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewTreeObserver
+import android.view.animation.DecelerateInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -28,11 +34,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.PlatformTextStyle
@@ -43,27 +54,24 @@ import androidx.compose.ui.unit.*
 import androidx.core.view.WindowCompat
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
-import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import java.util.Locale
+import kotlinx.coroutines.withContext
 
 val Context.dataStore by preferencesDataStore(name = "tap_settings")
 
-// Constant for easy app version management across screens
-const val APP_VERSION = "10.0.0" 
+const val APP_VERSION = "1.0.0"
 
 data class AppSettings(
     val themeMode: Int = 2,
@@ -81,61 +89,203 @@ data class AppSettings(
     val volumeBtnEnabled: Boolean = false
 )
 
-val Context.appSettingsFlow: Flow<AppSettings>
-    get() = dataStore.data.map { prefs ->
+class SettingsRepository(private val context: Context) {
+    private object Keys {
+        val THEME_MODE = intPreferencesKey("theme_mode")
+        val APP_PALETTE = stringPreferencesKey("app_palette")
+        val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
+        val TTS_LANGUAGE = stringPreferencesKey("tts_language")
+        val MULTI_TAP = booleanPreferencesKey("multi_tap_enabled")
+        val MULTIPLIER = intPreferencesKey("multiplier")
+        val SOUND = booleanPreferencesKey("sound")
+        val VIBRATION = booleanPreferencesKey("vibration")
+        val LOOP_MODE = booleanPreferencesKey("loop_mode")
+        val LOOP_INTERVAL = intPreferencesKey("loop_interval")
+        val CONT_AFTER_LIMIT = booleanPreferencesKey("continue_after_limit")
+        val SCREEN_AWAKE = booleanPreferencesKey("screen_awake")
+        val VOLUME_KEY = booleanPreferencesKey("volume_key")
+        val RAW_TAPS = intPreferencesKey("persistent_raw_taps")
+        val IS_LOCKED = booleanPreferencesKey("persistent_is_locked")
+    }
+
+    val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
-            themeMode = prefs[intPreferencesKey("theme_mode")] ?: 2,
-            appPalette = prefs[stringPreferencesKey("app_palette")] ?: "dynamic",
-            amoledBlack = prefs[booleanPreferencesKey("amoled_black")] ?: false,
-            ttsLanguage = prefs[stringPreferencesKey("tts_language")] ?: "en",
-            multiTapEnabled = prefs[booleanPreferencesKey("multi_tap_enabled")] ?: false,
-            multiplier = prefs[intPreferencesKey("multiplier")] ?: 1,
-            isSoundEnabled = prefs[booleanPreferencesKey("sound")] ?: true,
-            isVibrationEnabled = prefs[booleanPreferencesKey("vibration")] ?: true,
-            loopMode = prefs[booleanPreferencesKey("loop_mode")] ?: false,
-            loopInterval = prefs[intPreferencesKey("loop_interval")] ?: 10,
-            continueAfterLimit = prefs[booleanPreferencesKey("continue_after_limit")] ?: false,
-            isKeepScreenOn = prefs[booleanPreferencesKey("screen_awake")] ?: true,
-            volumeBtnEnabled = prefs[booleanPreferencesKey("volume_key")] ?: false
+            themeMode = prefs[Keys.THEME_MODE] ?: 2,
+            appPalette = prefs[Keys.APP_PALETTE] ?: "dynamic",
+            amoledBlack = prefs[Keys.AMOLED_BLACK] ?: false,
+            ttsLanguage = prefs[Keys.TTS_LANGUAGE] ?: "en",
+            multiTapEnabled = prefs[Keys.MULTI_TAP] ?: false,
+            multiplier = prefs[Keys.MULTIPLIER] ?: 1,
+            isSoundEnabled = prefs[Keys.SOUND] ?: true,
+            isVibrationEnabled = prefs[Keys.VIBRATION] ?: true,
+            loopMode = prefs[Keys.LOOP_MODE] ?: false,
+            loopInterval = prefs[Keys.LOOP_INTERVAL] ?: 10,
+            continueAfterLimit = prefs[Keys.CONT_AFTER_LIMIT] ?: false,
+            isKeepScreenOn = prefs[Keys.SCREEN_AWAKE] ?: true,
+            volumeBtnEnabled = prefs[Keys.VOLUME_KEY] ?: false
+        )
+    }.distinctUntilChanged()
+
+    suspend fun getInitialTaps() = context.dataStore.data.first()[Keys.RAW_TAPS] ?: 0
+    suspend fun getInitialLock() = context.dataStore.data.first()[Keys.IS_LOCKED] ?: false
+    suspend fun saveTaps(taps: Int) { context.dataStore.edit { it[Keys.RAW_TAPS] = taps } }
+    suspend fun saveLock(isLocked: Boolean) { context.dataStore.edit { it[Keys.IS_LOCKED] = isLocked } }
+}
+
+data class TapUiState(
+    val rawTaps: Int = 0,
+    val displayCount: Int = 0,
+    val loopCycles: Int = 0,
+    val isLocked: Boolean = false,
+    val isInitializing: Boolean = true,
+    val settings: AppSettings = AppSettings()
+)
+
+@OptIn(FlowPreview::class)
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val settingsRepository = SettingsRepository(application)
+    private val feedbackManager: HapticManager = HapticManagerImpl(application)
+
+    private val _rawTaps = MutableStateFlow(0)
+    private val _isLocked = MutableStateFlow(false)
+    private val _isInitializing = MutableStateFlow(true)
+    
+    var hasPlayedEntryAnimation = false
+
+    val uiState: StateFlow<TapUiState> = combine(_rawTaps, _isLocked, _isInitializing, settingsRepository.settingsFlow) { taps, locked, initializing, settings ->
+        val display = calculateDisplay(taps, settings.multiTapEnabled, settings.multiplier, settings.loopMode, settings.loopInterval, settings.continueAfterLimit)
+        val loopCycles = if (settings.loopMode && settings.loopInterval > 0) (taps * (if (settings.multiTapEnabled) settings.multiplier else 1)) / settings.loopInterval else 0
+        TapUiState(taps, display, loopCycles, locked, initializing, settings)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TapUiState())
+
+    init {
+        viewModelScope.launch {
+            _rawTaps.value = settingsRepository.getInitialTaps()
+            _isLocked.value = settingsRepository.getInitialLock()
+            _isInitializing.value = false 
+
+            _rawTaps
+                .drop(1) 
+                .debounce(500L) 
+                .onEach { taps ->
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        settingsRepository.saveTaps(taps)
+                    }
+                }
+                .launchIn(this)
+        }
+
+        viewModelScope.launch {
+            settingsRepository.settingsFlow
+                .map { it.ttsLanguage }
+                .distinctUntilChanged()
+                .collect { langCode ->
+                    feedbackManager.updateTtsLanguage(langCode)
+                }
+        }
+    }
+
+    fun increment() {
+        if (!_isInitializing.value && !_isLocked.value) {
+            _rawTaps.value += 1
+            executeFeedback()
+        }
+    }
+
+    fun decrement() {
+        if (!_isInitializing.value && !_isLocked.value && _rawTaps.value > 0) {
+            _rawTaps.value -= 1
+            executeFeedback()
+        }
+    }
+
+    fun reset() {
+        if (!_isInitializing.value && !_isLocked.value) {
+            _rawTaps.value = 0
+        }
+    }
+
+    fun toggleLock() {
+        if (!_isInitializing.value) {
+            _isLocked.value = !_isLocked.value
+            viewModelScope.launch(Dispatchers.IO) { settingsRepository.saveLock(_isLocked.value) }
+        }
+    }
+
+    private fun executeFeedback() {
+        val currentState = uiState.value
+        val display = calculateDisplay(_rawTaps.value, currentState.settings.multiTapEnabled, currentState.settings.multiplier, currentState.settings.loopMode, currentState.settings.loopInterval, currentState.settings.continueAfterLimit)
+        
+        feedbackManager.executeFeedback(
+            display = display,
+            languageCode = currentState.settings.ttsLanguage,
+            useSound = currentState.settings.isSoundEnabled,
+            useVibration = currentState.settings.isVibrationEnabled
         )
     }
 
-// FIX 5: Process Death Survival using SavedStateHandle
-class MainViewModel(private val savedStateHandle: SavedStateHandle) : ViewModel() {
-    var rawTaps by mutableIntStateOf(savedStateHandle.get<Int>("raw_taps") ?: 0)
-        private set
-    var isLocked by mutableStateOf(savedStateHandle.get<Boolean>("is_locked") ?: false)
-        private set
-
-    fun increment() { 
-        if (!isLocked) {
-            rawTaps++
-            savedStateHandle["raw_taps"] = rawTaps
-        } 
-    }
-    fun decrement() { 
-        if (!isLocked && rawTaps > 0) {
-            rawTaps--
-            savedStateHandle["raw_taps"] = rawTaps
-        } 
-    }
-    fun reset() { 
-        if (!isLocked) {
-            rawTaps = 0
-            savedStateHandle["raw_taps"] = rawTaps
-        } 
-    }
-    fun toggleLock() { 
-        isLocked = !isLocked
-        savedStateHandle["is_locked"] = isLocked
+    override fun onCleared() {
+        feedbackManager.shutdown()
+        super.onCleared()
     }
 }
 
-// FIX 2 Helper: Safe Context Unwrapping
 tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+fun calculateDisplay(raw: Int, isMulti: Boolean, mult: Int, isLoop: Boolean, limit: Int, cont: Boolean): Int {
+    val absTotal = raw * (if (isMulti) mult else 1)
+    if (isLoop && !cont && limit > 0) {
+        return if (absTotal == 0) 0 else ((absTotal - 1) % limit) + 1
+    }
+    return absTotal
+}
+
+object SafeNavigator {
+    private var lastClickTime: Long = 0
+    private const val DEBOUNCE_DELAY = 300L
+
+    fun execute(action: () -> Unit) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastClickTime >= DEBOUNCE_DELAY) {
+            lastClickTime = now
+            action()
+        }
+    }
+}
+
+object AppTransitions {
+    private const val SLIDE_FRACTION = 0.125f
+    private const val EXIT_DURATION = 200
+
+    private val enterSlideSpec = spring<IntOffset>(
+        dampingRatio = 0.65f,
+        stiffness = 400f
+    )
+
+    private val exitSlideSpec = tween<IntOffset>(EXIT_DURATION, easing = FastOutSlowInEasing)
+    
+    private val fadeInSpec = tween<Float>(220, easing = LinearEasing)
+    private val fadeOutSpec = tween<Float>(100, easing = FastOutLinearInEasing)
+
+    val enterFromRight: EnterTransition =
+        slideInHorizontally(initialOffsetX = { (it * SLIDE_FRACTION).toInt() }, animationSpec = enterSlideSpec) +
+        fadeIn(animationSpec = fadeInSpec)
+
+    val exitToLeft: ExitTransition =
+        slideOutHorizontally(targetOffsetX = { -(it * SLIDE_FRACTION).toInt() }, animationSpec = exitSlideSpec) +
+        fadeOut(animationSpec = fadeOutSpec)
+
+    val enterFromLeft: EnterTransition =
+        slideInHorizontally(initialOffsetX = { -(it * SLIDE_FRACTION).toInt() }, animationSpec = enterSlideSpec) +
+        fadeIn(animationSpec = fadeInSpec)
+
+    val exitToRight: ExitTransition =
+        slideOutHorizontally(targetOffsetX = { (it * SLIDE_FRACTION).toInt() }, animationSpec = exitSlideSpec) +
+        fadeOut(animationSpec = fadeOutSpec)
 }
 
 val MorphShapes = arrayOf(
@@ -181,7 +331,6 @@ fun TapCounterTheme(themeMode: Int, appPalette: String, amoledBlack: Boolean, co
     
     if (darkTheme && amoledBlack) colorScheme = colorScheme.copy(background = Color.Black, surface = Color.Black)
     
-    // FIX 2: Safely apply window insets
     if (!view.isInEditMode) {
         SideEffect {
             val window = view.context.findActivity()?.window
@@ -196,108 +345,100 @@ fun TapCounterTheme(themeMode: Int, appPalette: String, amoledBlack: Boolean, co
     MaterialTheme(colorScheme = colorScheme, content = content)
 }
 
-@Composable
-fun rememberTTS(context: Context, languageCode: String): TextToSpeech? {
-    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
-    val scope = rememberCoroutineScope()
-    
-    DisposableEffect(context, languageCode) {
-        val instance = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                scope.launch(Dispatchers.IO) {
-                    val locale = Locale.forLanguageTag(languageCode)
-                    tts?.language = locale
-                    
-                    // NEW: TTS Optimization (Attributes & Warm-up)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                        val audioAttributes = AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                        tts?.setAudioAttributes(audioAttributes)
-                        
-                        // Speak an empty string to warm up the engine silently
-                        tts?.speak("", TextToSpeech.QUEUE_FLUSH, null, "warmup")
-                    }
-
-                    try {
-                        val voices = tts?.voices
-                        if (voices != null) {
-                            val bestLocalVoices = voices.asSequence()
-                                .filter { it.locale.language == locale.language }
-                                .filter { !it.name.contains("fallback", ignoreCase = true) }
-                                .filter { !it.name.contains("network", ignoreCase = true) }
-                                .filter { it.name.contains("local", ignoreCase = true) }
-                                .sortedByDescending { it.quality } 
-                                .toList()
-                            if (bestLocalVoices.isNotEmpty()) { tts?.voice = bestLocalVoices.first() }
-                        }
-                    } catch (e: Exception) { e.printStackTrace() }
-                    
-                    tts?.setSpeechRate(1.1f) 
-                    tts?.setPitch(1.0f) 
-                }
-            }
-        }
-        tts = instance
-        onDispose { instance.shutdown() }
-    }
-    return tts
-}
-
 class MainActivity : ComponentActivity() {
-    private var volumeBtnEnabled = false 
-    val volumeEventFlow = MutableSharedFlow<Int>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val viewModel: MainViewModel by viewModels()
+    private var isMainScreenVisible = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge() 
         super.onCreate(savedInstanceState)
+              
+        enableEdgeToEdge() 
         volumeControlStream = AudioManager.STREAM_MUSIC
 
-        lifecycleScope.launch {
-            appSettingsFlow.collect { settings -> volumeBtnEnabled = settings.volumeBtnEnabled }
-        }
+        val content: View = findViewById(android.R.id.content)
+        content.viewTreeObserver.addOnPreDrawListener(
+            object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    return if (viewModel.uiState.value.isInitializing) {
+                        false 
+                    } else {
+                        content.viewTreeObserver.removeOnPreDrawListener(this)
+                        true
+                    }
+                }
+            }
+        )
 
         setContent {
-            // FIX 1: Remember the flow to prevent massive memory/CPU leaks on recomposition
-            val settingsFlow = remember { appSettingsFlow }
-            val settings by settingsFlow.collectAsState(initial = AppSettings())
+            val uiState by viewModel.uiState.collectAsState()
 
-            TapCounterTheme(themeMode = settings.themeMode, appPalette = settings.appPalette, amoledBlack = settings.amoledBlack) {
+            TapCounterTheme(themeMode = uiState.settings.themeMode, appPalette = uiState.settings.appPalette, amoledBlack = uiState.settings.amoledBlack) {
                 val navController = rememberNavController()
+                
+                DisposableEffect(navController) {
+                    val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
+                        isMainScreenVisible = destination.route == "main"
+                    }
+                    navController.addOnDestinationChangedListener(listener)
+                    onDispose { navController.removeOnDestinationChangedListener(listener) }
+                }
                 
                 Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     NavHost(
                         modifier = Modifier.fillMaxSize(),
                         navController = navController, 
-                        startDestination = "main",
-                        enterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Left, animationSpec = tween(400, easing = FastOutSlowInEasing)) },
-                        exitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Left, animationSpec = tween(400, easing = FastOutSlowInEasing)) },
-                        popEnterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Right, animationSpec = tween(400, easing = FastOutSlowInEasing)) },
-                        popExitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Right, animationSpec = tween(400, easing = FastOutSlowInEasing)) }
+                        startDestination = "main", 
+                        enterTransition = { AppTransitions.enterFromRight },
+                        exitTransition = { AppTransitions.exitToLeft },
+                        popEnterTransition = { AppTransitions.enterFromLeft },
+                        popExitTransition = { AppTransitions.exitToRight }
                     ) {
                         composable("main") {
-                            MainScreen(onSettingsNavigate = { highlight -> navController.navigate("settings?highlight=$highlight") }, volumeEventFlow = volumeEventFlow)
+                            MainScreen(
+                                uiState = uiState, 
+                                viewModel = viewModel, 
+                                onSettingsNavigate = { highlight -> 
+                                    SafeNavigator.execute {
+                                        navController.navigate("settings?highlight=$highlight") 
+                                    }
+                                }
+                            )
                         }
+                        
                         composable(
                             route = "settings?highlight={highlight}", 
                             arguments = listOf(navArgument("highlight") { defaultValue = ""; type = NavType.StringType })
                         ) { backStackEntry ->
                             val highlight = backStackEntry.arguments?.getString("highlight") ?: ""
-                            
-                            // UPDATED: Now passing onAboutNavigate to SettingsScreen
                             SettingsScreen(
-                                onBack = { navController.popBackStack() }, 
-                                onAboutNavigate = { navController.navigate("about") }, // <-- Added routing logic
-                                settings = settings, 
-                                dataStore = dataStore, 
+                                onBack = { 
+                                    SafeNavigator.execute { navController.popBackStack() }
+                                }, 
+                                onAboutNavigate = { 
+                                    SafeNavigator.execute { navController.navigate("about") }
+                                },
+                                settings = uiState.settings, 
+                                dataStore = applicationContext.dataStore, 
                                 highlight = highlight
                             )
                         }
                         
-                        // ADDED: New route for the AboutScreen
                         composable("about") {
-                            AboutScreen(onBack = { navController.popBackStack() })
+                            val context = LocalContext.current 
+                            AboutScreen(
+                                onBack = { 
+                                    SafeNavigator.execute { navController.popBackStack() }
+                                },
+                                onGitHubClick = {
+                                    SafeNavigator.execute {
+                                        val intent = android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse("https://github.com/XuperUzer/TapCount")
+                                        )
+                                        context.startActivity(intent)
+                                    }
+                                }
+                            )
                         }
                     }
                 }
@@ -306,12 +447,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (volumeBtnEnabled && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+        if (isMainScreenVisible && viewModel.uiState.value.settings.volumeBtnEnabled && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             if (event?.repeatCount == 0) {
                 if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-                    volumeEventFlow.tryEmit(1)
+                    viewModel.increment()
                 } else {
-                    volumeEventFlow.tryEmit(-1)
+                    viewModel.decrement()
                 }
             }
             return true 
@@ -319,105 +460,75 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    // FIX 4: Complete the hardware key consumption to stop the system UI from popping up
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        if (volumeBtnEnabled && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+        if (isMainScreenVisible && viewModel.uiState.value.settings.volumeBtnEnabled && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             return true 
         }
         return super.onKeyUp(keyCode, event)
     }
 }
 
-// Helper function to keep math clean
-fun calculateDisplay(raw: Int, isMulti: Boolean, mult: Int, isLoop: Boolean, limit: Int, cont: Boolean): Int {
-    val absTotal = raw * (if (isMulti) mult else 1)
-    if (isLoop && !cont && limit > 0) {
-        // FIX 3: Proper Modulo math to ensure the target number is hit before rolling to 1
-        return if (absTotal == 0) 0 else ((absTotal - 1) % limit) + 1
-    }
-    return absTotal
-}
-
 @Composable
-fun MainScreen(
-    onSettingsNavigate: (String) -> Unit, 
-    volumeEventFlow: MutableSharedFlow<Int>,
-    viewModel: MainViewModel = viewModel()
-) {
-    val context = LocalContext.current
+fun MainScreen(uiState: TapUiState, viewModel: MainViewModel, onSettingsNavigate: (String) -> Unit) {
     val view = LocalView.current
-    val bgInteractionSource = remember { MutableInteractionSource() }
+    val interactionSource = remember { MutableInteractionSource() }
+    val coroutineScope = rememberCoroutineScope()
     
-    val settingsFlow = remember { context.appSettingsFlow }
-    val settings by settingsFlow.collectAsState(initial = AppSettings())
-    val tts = rememberTTS(context, settings.ttsLanguage)
-    
-    val vibrator = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-            vibratorManager.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-        }
-    }
+    val entryAnimProgress = remember { Animatable(if (viewModel.hasPlayedEntryAnimation) 1f else 0f) }
 
-    LaunchedEffect(settings.isKeepScreenOn) { view.keepScreenOn = settings.isKeepScreenOn }
-
-    val actualMultiplier = if (settings.multiTapEnabled) settings.multiplier else 1
-    val absoluteTotalCount = viewModel.rawTaps * actualMultiplier
-    
-    val displayCount = calculateDisplay(viewModel.rawTaps, settings.multiTapEnabled, settings.multiplier, settings.loopMode, settings.loopInterval, settings.continueAfterLimit)
-    val loopCycles = if (settings.loopMode && settings.loopInterval > 0) absoluteTotalCount / settings.loopInterval else 0
-
-    val playVibration = {
-        if (settings.isVibrationEnabled && vibrator.hasVibrator()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) { vibrator.vibrate(VibrationEffect.createOneShot(30, VibrationEffect.DEFAULT_AMPLITUDE)) } 
-            else { @Suppress("DEPRECATION") vibrator.vibrate(30) }
-        }
-    }
-
-    val handleTap = {
-        if (!viewModel.isLocked) {
-            viewModel.increment()
-            val newDisplay = calculateDisplay(viewModel.rawTaps, settings.multiTapEnabled, settings.multiplier, settings.loopMode, settings.loopInterval, settings.continueAfterLimit)
-            
-            if (settings.isSoundEnabled) {
-                val textToSpeak = if (settings.ttsLanguage == "hi" && newDisplay == 9) "नौ" else newDisplay.toString()
-                tts?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, null)
-            }
-            playVibration()
-        }
-    }
-
-    val handleReverse = {
-        if (!viewModel.isLocked && viewModel.rawTaps > 0) {
-            viewModel.decrement()
-            val newDisplay = calculateDisplay(viewModel.rawTaps, settings.multiTapEnabled, settings.multiplier, settings.loopMode, settings.loopInterval, settings.continueAfterLimit)
-            
-            if (settings.isSoundEnabled) {
-                val textToSpeak = if (settings.ttsLanguage == "hi" && newDisplay == 9) "नौ" else newDisplay.toString()
-                tts?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, null)
-            }
-            playVibration()
-        }
-    }
-
-    val currentHandleTap by rememberUpdatedState(handleTap)
-    val currentHandleReverse by rememberUpdatedState(handleReverse)
+    LaunchedEffect(uiState.settings.isKeepScreenOn) { view.keepScreenOn = uiState.settings.isKeepScreenOn }
 
     LaunchedEffect(Unit) {
-        volumeEventFlow.collect { action ->
-            if (action == 1) currentHandleTap()
-            else if (action == -1) currentHandleReverse()
+        if (!viewModel.hasPlayedEntryAnimation) {
+            entryAnimProgress.animateTo(1f, animationSpec = tween(500, easing = FastOutSlowInEasing))
+            viewModel.hasPlayedEntryAnimation = true
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.systemBars) 
-            .clickable(interactionSource = bgInteractionSource, indication = null, onClick = handleTap), 
+            .graphicsLayer {
+                val scale = 0.9f + (0.1f * entryAnimProgress.value)
+                scaleX = scale
+                scaleY = scale
+                alpha = entryAnimProgress.value
+            }
+            .pointerInput(Unit) {
+                val touchSlop = viewConfiguration.touchSlop 
+
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    val press = PressInteraction.Press(down.position)
+                    coroutineScope.launch { interactionSource.emit(press) }
+
+                    var isTapValid = true
+
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == down.id }
+
+                        if (change != null) {
+                            if ((change.position - down.position).getDistance() > touchSlop) {
+                                isTapValid = false 
+                            }
+                            if (change.isConsumed) {
+                                isTapValid = false
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+
+                    val releaseChange = currentEvent.changes.firstOrNull { it.id == down.id }
+
+                    if (isTapValid && releaseChange != null && !releaseChange.isConsumed) {
+                        viewModel.increment()
+                        coroutineScope.launch { interactionSource.emit(PressInteraction.Release(press)) }
+                    } else {
+                        coroutineScope.launch { interactionSource.emit(PressInteraction.Cancel(press)) }
+                    }
+                }
+            }
+            .windowInsetsPadding(WindowInsets.systemBars), 
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         MainHeader(onSettingsClick = { onSettingsNavigate("") })
@@ -427,33 +538,32 @@ fun MainScreen(
             contentAlignment = Alignment.Center
         ) {
             val targetSize = minOf(maxWidth * 0.85f, maxHeight * 0.6f, 350.dp)
-
             Box(
                 modifier = Modifier.size(targetSize),
                 contentAlignment = Alignment.Center
             ) {
                 MorphingTapIndicator(
                     size = targetSize,
-                    count = displayCount,
-                    rawTaps = viewModel.rawTaps, 
-                    loopCycles = loopCycles,
-                    isMultiTap = settings.multiTapEnabled, 
-                    multiplier = settings.multiplier, 
-                    isLoopMode = settings.loopMode, 
-                    loopTarget = settings.loopInterval, 
-                    onTap = handleTap,
+                    displayCount = uiState.displayCount,
+                    rawTaps = uiState.rawTaps,
+                    loopCycles = uiState.loopCycles,
+                    isMultiTapEnabled = uiState.settings.multiTapEnabled,
+                    multiplier = uiState.settings.multiplier,
+                    isLoopMode = uiState.settings.loopMode,
+                    loopInterval = uiState.settings.loopInterval,
+                    interactionSource = interactionSource,
                     onPillClick = { type -> onSettingsNavigate(type) }
                 )
             }
         }
         
-        BottomControlPanel(isLocked = viewModel.isLocked, onReset = { viewModel.reset() }, onToggleLock = { viewModel.toggleLock() }, onReverse = handleReverse)
+        BottomControlPanel(isLocked = uiState.isLocked, onReset = { viewModel.reset() }, onToggleLock = { viewModel.toggleLock() }, onReverse = { viewModel.decrement() })
     }
 }
 
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
-fun AnimatedPillText(text: String, fontSize: TextUnit) {
+fun AnimatedPillText(text: String, fontSize: TextUnit, color: Color = MaterialTheme.colorScheme.onSurface) {
     AnimatedContent(
         targetState = text, 
         transitionSpec = { 
@@ -463,7 +573,7 @@ fun AnimatedPillText(text: String, fontSize: TextUnit) {
         contentAlignment = Alignment.Center,
         label = "pillAnim"
     ) { textToDraw ->
-        Text(textToDraw, fontFamily = TTRoundsFont, fontWeight = FontWeight.ExtraBold, fontSize = fontSize, color = MaterialTheme.colorScheme.onSurface)
+        Text(textToDraw, fontFamily = TTRoundsFont, fontWeight = FontWeight.ExtraBold, fontSize = fontSize, color = color)
     }
 }
 
@@ -477,15 +587,30 @@ fun MainHeader(onSettingsClick: () -> Unit) {
                 Text("Tap Counter", fontSize = 16.sp, fontWeight = FontWeight.Black, fontFamily = TTRoundsFont, color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
         }
-        Box(modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer).border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(0.3f), RoundedCornerShape(16.dp)).clickable(onClick = onSettingsClick), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Settings, "Settings", modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        
+        val settingsInteraction = remember { MutableInteractionSource() }
+        val isSettingsPressed by settingsInteraction.collectIsPressedAsState()
+        val settingsRadius by animateDpAsState(if (isSettingsPressed) 24.dp else 16.dp, BouncySpring, label = "")
+        val settingsBg by animateColorAsState(if (isSettingsPressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, tween(300), label = "")
+        val settingsTint by animateColorAsState(if (isSettingsPressed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer, tween(300), label = "")
+
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(settingsRadius))
+                .background(settingsBg)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(0.3f), RoundedCornerShape(settingsRadius))
+                .clickable(interactionSource = settingsInteraction, indication = null, onClick = onSettingsClick), 
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Filled.Settings, "Settings", modifier = Modifier.size(24.dp), tint = settingsTint)
         }
     }
 }
 
 @Composable
 fun BottomControlPanel(isLocked: Boolean, onReset: () -> Unit, onToggleLock: () -> Unit, onReverse: () -> Unit) {
-    val btns = listOf(Triple("RESET", Icons.Filled.Refresh, onReset), Triple(if (isLocked) "LOCKED" else "LOCK", Icons.Filled.Lock, onToggleLock), Triple("REVERSE", Icons.AutoMirrored.Filled.ArrowBack, onReverse))
+    val btns = listOf(Triple("ZERO", Icons.Filled.Refresh, onReset), Triple(if (isLocked) "LOCKED" else "LOCK", Icons.Filled.Lock, onToggleLock), Triple("UNDO", Icons.AutoMirrored.Filled.ArrowBack, onReverse))
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
         btns.forEachIndexed { i, btn ->
             val active = i == 1 && isLocked
@@ -501,15 +626,51 @@ fun BottomControlPanel(isLocked: Boolean, onReset: () -> Unit, onToggleLock: () 
 
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
-fun MorphingTapIndicator(size: Dp, count: Int, rawTaps: Int, loopCycles: Int, isMultiTap: Boolean, multiplier: Int, isLoopMode: Boolean, loopTarget: Int, onTap: () -> Unit, onPillClick: (String) -> Unit) {
-    val interactionSource = remember { MutableInteractionSource() }
+fun MorphingTapIndicator(
+    size: Dp, 
+    displayCount: Int,
+    rawTaps: Int,
+    loopCycles: Int,
+    isMultiTapEnabled: Boolean,
+    multiplier: Int,
+    isLoopMode: Boolean,
+    loopInterval: Int,
+    interactionSource: MutableInteractionSource, 
+    onPillClick: (String) -> Unit
+) {
     val isPressed by interactionSource.collectIsPressedAsState()
     
-    val shapeIndex = ((count % MorphShapes.size) + MorphShapes.size) % MorphShapes.size
+    val shapeIndex = remember(displayCount) { 
+        ((displayCount % MorphShapes.size) + MorphShapes.size) % MorphShapes.size 
+    }
     val shape = MorphShapes[shapeIndex]
     val off = if (isPressed) 15f else 0f
     
-    val basePxRatio = size.value / 350f 
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val (basePxRatio, maxSafeWidthPx) = remember(size, density) {
+        val ratio = size.value / 350f
+        val safeWidthPx = with(density) { (size * 0.90f).toPx() }
+        Pair(ratio, safeWidthPx)
+    }
+
+    val textStyle = remember(basePxRatio) {
+        TextStyle(
+            fontSize = (150f * basePxRatio).sp, 
+            fontWeight = FontWeight.Black, 
+            fontFamily = TTRoundsFont,
+            platformStyle = PlatformTextStyle(includeFontPadding = false), 
+            textAlign = TextAlign.Center
+        )
+    }
+
+    val pillPaddingY = remember(basePxRatio) { (36 * basePxRatio).dp }
+    val pillPaddingXInner = remember(basePxRatio) { (16 * basePxRatio).dp }
+    val pillPaddingYInner = remember(basePxRatio) { (6 * basePxRatio).dp }
+    val pillIconBoxSize = remember(basePxRatio) { (28 * basePxRatio).dp }
+    val pillIconSize = remember(basePxRatio) { (16 * basePxRatio).dp }
+    val pillFontSize = remember(basePxRatio) { (16 * basePxRatio).sp }
+    val pillSpacer = remember(basePxRatio) { (10 * basePxRatio).dp }
+    val textVerticalPadding = remember(basePxRatio) { (16 * basePxRatio).dp }
 
     val ts by animateDpAsState(((shape[0] - off) * basePxRatio).coerceAtLeast(0f).dp, BouncySpring, label="ts")
     val te by animateDpAsState(((shape[1] - off) * basePxRatio).coerceAtLeast(0f).dp, BouncySpring, label="te")
@@ -517,11 +678,13 @@ fun MorphingTapIndicator(size: Dp, count: Int, rawTaps: Int, loopCycles: Int, is
     val bs by animateDpAsState(((shape[3] - off) * basePxRatio).coerceAtLeast(0f).dp, BouncySpring, label="bs")
     val dynShape = RoundedCornerShape(ts.coerceAtLeast(0.dp), te.coerceAtLeast(0.dp), be.coerceAtLeast(0.dp), bs.coerceAtLeast(0.dp))
 
+    val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+
     Box(
-        modifier = Modifier.fillMaxSize().clip(dynShape).background(MaterialTheme.colorScheme.primaryContainer).border(1.dp, MaterialTheme.colorScheme.primary.copy(0.2f), dynShape).clickable(interactionSource, null, onClick = onTap),
+        modifier = Modifier.fillMaxSize().clip(dynShape).background(MaterialTheme.colorScheme.primaryContainer).border(1.dp, MaterialTheme.colorScheme.primary.copy(0.2f), dynShape),
         contentAlignment = Alignment.Center
     ) {
-        val targetText = count.toString()
+        val targetText = displayCount.toString()
 
         AnimatedContent(
             targetState = targetText, 
@@ -533,31 +696,52 @@ fun MorphingTapIndicator(size: Dp, count: Int, rawTaps: Int, loopCycles: Int, is
             modifier = Modifier.align(Alignment.Center),
             label = "blurAnim"
         ) { textToDraw ->
-            
-            var blurValue by remember { mutableStateOf(16.dp) }
+            var blurValue by remember { mutableStateOf(16f) }
+            var alphaValue by remember { mutableStateOf(0f) }
+
             LaunchedEffect(textToDraw) {
-                blurValue = 16.dp 
-                animate(16f, 0f, animationSpec = tween(350, easing = LinearOutSlowInEasing)) { value, _ -> blurValue = value.dp }
+                blurValue = 16f
+                alphaValue = 0f
+                animate(16f, 0f, animationSpec = tween(350, easing = LinearOutSlowInEasing)) { value, _ -> 
+                    blurValue = value 
+                    alphaValue = 1f - (value / 16f)
+                }
+            }
+
+            val textWidthPx = remember(textToDraw, textStyle) {
+                textMeasurer.measure(
+                    text = androidx.compose.ui.text.AnnotatedString(textToDraw),
+                    style = textStyle,
+                    maxLines = 1
+                ).size.width
             }
             
-            val baseFontSize = 120f * basePxRatio
-            val digitCount = textToDraw.length
-            val targetFontSize = when {
-                digitCount <= 2 -> baseFontSize
-                digitCount == 3 -> baseFontSize * 0.8f
-                digitCount == 4 -> baseFontSize * 0.6f
-                else -> baseFontSize * 0.45f
+            val targetScaleX = if (textWidthPx > maxSafeWidthPx && textWidthPx > 0) {
+                maxSafeWidthPx / textWidthPx
+            } else {
+                1f
             }
-            
-            val targetHorizontalPadding = (36 * basePxRatio).dp
-            val animatedFontSize by animateFloatAsState(targetFontSize, SmoothFloatSpring, label="fontSize")
-            val animatedHPPadding by animateDpAsState(if (digitCount > 4) 0.dp else targetHorizontalPadding, SmoothDpSpring, label="padH")
-            
-            Text(text = textToDraw, 
-                fontSize = animatedFontSize.sp, 
-                maxLines = 1, softWrap = false, fontWeight = FontWeight.Black, fontFamily = TTRoundsFont, color = MaterialTheme.colorScheme.onPrimaryContainer,
-                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false), textAlign = TextAlign.Center),
-                modifier = Modifier.blur(radius = blurValue.coerceAtLeast(0.dp), edgeTreatment = BlurredEdgeTreatment.Unbounded).padding(horizontal = animatedHPPadding, vertical = (16 * basePxRatio).dp) 
+
+            val animatedScaleX by animateFloatAsState(targetScaleX, SmoothFloatSpring, label="scaleX")
+
+            Text(
+                text = textToDraw, 
+                style = textStyle,
+                maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .wrapContentWidth(unbounded = true, align = Alignment.CenterHorizontally)
+                    .graphicsLayer {
+                        scaleX = animatedScaleX
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                    }
+                    .then(
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            Modifier.blur(radius = blurValue.dp.coerceAtLeast(0.dp), edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                        } else {
+                            Modifier.alpha(alphaValue.coerceIn(0f, 1f))
+                        }
+                    )
+                    .padding(vertical = textVerticalPadding) 
             )
         }
         
@@ -565,15 +749,7 @@ fun MorphingTapIndicator(size: Dp, count: Int, rawTaps: Int, loopCycles: Int, is
         val pillIconBoxColor = MaterialTheme.colorScheme.primaryContainer
         val pillIconTintColor = MaterialTheme.colorScheme.primary
 
-        val pillPaddingY = (36 * basePxRatio).dp
-        val pillPaddingXInner = (16 * basePxRatio).dp
-        val pillPaddingYInner = (6 * basePxRatio).dp
-        val pillIconBoxSize = (28 * basePxRatio).dp
-        val pillIconSize = (16 * basePxRatio).dp
-        val pillFontSize = (16 * basePxRatio).sp
-        val pillSpacer = (10 * basePxRatio).dp
-
-        if (isMultiTap && multiplier > 1) {
+        if (isMultiTapEnabled && multiplier > 1) {
             Box(modifier = Modifier.align(Alignment.TopCenter).padding(top = pillPaddingY).clip(CircleShape).background(pillBgColor)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = pillPaddingYInner, end = pillPaddingXInner, top = pillPaddingYInner, bottom = pillPaddingYInner)) {
                     Box(modifier = Modifier.size(pillIconBoxSize).clip(CircleShape).background(pillIconBoxColor), contentAlignment = Alignment.Center) {
@@ -583,13 +759,30 @@ fun MorphingTapIndicator(size: Dp, count: Int, rawTaps: Int, loopCycles: Int, is
                     AnimatedPillText("$rawTaps", pillFontSize)
                 }
             }
-            Box(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = pillPaddingY).clip(CircleShape).background(pillBgColor).clickable { onPillClick("multi_tap") }) {
+            
+            val multiInteraction = remember { MutableInteractionSource() }
+            val isMultiPressed by multiInteraction.collectIsPressedAsState()
+            val multiRadius by animateDpAsState(if (isMultiPressed) 14.dp else 50.dp, BouncySpring, label = "")
+            val multiIconRadius by animateDpAsState(if (isMultiPressed) 8.dp else 50.dp, BouncySpring, label = "")
+            val multiBg by animateColorAsState(if (isMultiPressed) MaterialTheme.colorScheme.primary else pillBgColor, tween(300), label = "")
+            val multiIconBg by animateColorAsState(if (isMultiPressed) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f) else pillIconBoxColor, tween(300), label = "")
+            val multiTint by animateColorAsState(if (isMultiPressed) MaterialTheme.colorScheme.onPrimary else pillIconTintColor, tween(300), label = "")
+            val multiText by animateColorAsState(if (isMultiPressed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, tween(300), label = "")
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = pillPaddingY)
+                    .clip(RoundedCornerShape(multiRadius))
+                    .background(multiBg)
+                    .clickable(interactionSource = multiInteraction, indication = null, onClick = { onPillClick("multi_tap") })
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = pillPaddingYInner, end = pillPaddingXInner, top = pillPaddingYInner, bottom = pillPaddingYInner)) {
-                    Box(modifier = Modifier.size(pillIconBoxSize).clip(CircleShape).background(pillIconBoxColor), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(pillIconSize), tint = pillIconTintColor)
+                    Box(modifier = Modifier.size(pillIconBoxSize).clip(RoundedCornerShape(multiIconRadius)).background(multiIconBg), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(pillIconSize), tint = multiTint)
                     }
                     Spacer(Modifier.width(pillSpacer))
-                    AnimatedPillText("$multiplier", pillFontSize)
+                    AnimatedPillText("$multiplier", pillFontSize, multiText)
                 }
             }
         } else if (isLoopMode) {
@@ -602,13 +795,30 @@ fun MorphingTapIndicator(size: Dp, count: Int, rawTaps: Int, loopCycles: Int, is
                     AnimatedPillText("$loopCycles", pillFontSize)
                 }
             }
-            Box(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = pillPaddingY).clip(CircleShape).background(pillBgColor).clickable { onPillClick("loop_mode") }) {
+            
+            val loopInteraction = remember { MutableInteractionSource() }
+            val isLoopPressed by loopInteraction.collectIsPressedAsState()
+            val loopRadius by animateDpAsState(if (isLoopPressed) 14.dp else 50.dp, BouncySpring, label = "")
+            val loopIconRadius by animateDpAsState(if (isLoopPressed) 8.dp else 50.dp, BouncySpring, label = "")
+            val loopBg by animateColorAsState(if (isLoopPressed) MaterialTheme.colorScheme.primary else pillBgColor, tween(300), label = "")
+            val loopIconBg by animateColorAsState(if (isLoopPressed) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f) else pillIconBoxColor, tween(300), label = "")
+            val loopTint by animateColorAsState(if (isLoopPressed) MaterialTheme.colorScheme.onPrimary else pillIconTintColor, tween(300), label = "")
+            val loopText by animateColorAsState(if (isLoopPressed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, tween(300), label = "")
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = pillPaddingY)
+                    .clip(RoundedCornerShape(loopRadius))
+                    .background(loopBg)
+                    .clickable(interactionSource = loopInteraction, indication = null, onClick = { onPillClick("loop_mode") })
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = pillPaddingYInner, end = pillPaddingXInner, top = pillPaddingYInner, bottom = pillPaddingYInner)) {
-                    Box(modifier = Modifier.size(pillIconBoxSize).clip(CircleShape).background(pillIconBoxColor), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Loop, contentDescription = null, modifier = Modifier.size(pillIconSize), tint = pillIconTintColor)
+                    Box(modifier = Modifier.size(pillIconBoxSize).clip(RoundedCornerShape(loopIconRadius)).background(loopIconBg), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Loop, contentDescription = null, modifier = Modifier.size(pillIconSize), tint = loopTint)
                     }
                     Spacer(Modifier.width(pillSpacer))
-                    AnimatedPillText("$loopTarget", pillFontSize)
+                    AnimatedPillText("$loopInterval", pillFontSize, loopText)
                 }
             }
         }

@@ -1,12 +1,10 @@
-/* * Copyright (c) 2026 Niraj Sharma (@XuperUzer). All rights reserved.
- * Licensed under the Apache License, Version 2.0.
- */
- package com.tap.counter
+package com.tap.counter
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -15,9 +13,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward // <-- Added this import
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,11 +62,16 @@ object SettingsKeys {
     val TTS_LANGUAGE = stringPreferencesKey("tts_language")
 }
 
+private val SettingsBouncySpring = spring<Dp>(dampingRatio = 0.55f, stiffness = 800f)
+private val SettingsColorTween = tween<Color>(300)
+
+enum class ItemPosition { Top, Middle, Bottom, Single }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit, 
-    onAboutNavigate: () -> Unit, // <-- ADDED THIS LINE
+    onAboutNavigate: () -> Unit,
     settings: AppSettings, 
     dataStore: DataStore<Preferences>, 
     highlight: String = ""
@@ -115,17 +118,32 @@ fun SettingsScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background, 
-        // This explicitly tells Scaffold to handle the Edge-to-Edge inset matching MainScreen perfectly
-        // Prevents any diagonal or corner glitches during NavHost transitions
         contentWindowInsets = WindowInsets.systemBars,
         topBar = {
             TopAppBar(
-                title = { Text("Appearance & Settings", fontFamily = TTRoundsFont, fontWeight = FontWeight.Black, fontSize = 20.sp) },
+                title = { Text("Settings", fontFamily = TTRoundsFont, fontWeight = FontWeight.Black, fontSize = 20.sp) },
                 navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.padding(start = 8.dp)) {
-                        Box(modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(22.dp))
-                        }
+                    val backInteraction = remember { MutableInteractionSource() }
+                    val isBackPressed by backInteraction.collectIsPressedAsState()
+                    val backRadius by animateDpAsState(if (isBackPressed) 12.dp else 20.dp, SettingsBouncySpring, label = "")
+                    val backBg by animateColorAsState(if (isBackPressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, SettingsColorTween, label = "")
+                    val backTint by animateColorAsState(if (isBackPressed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer, SettingsColorTween, label = "")
+
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(backRadius.coerceAtLeast(0.dp)))
+                            .background(backBg)
+                            .clickable(interactionSource = backInteraction, indication = null, onClick = onBack), 
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack, 
+                            contentDescription = "Back", 
+                            tint = backTint, 
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.9f))
@@ -144,7 +162,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             SettingsCategoryTitle(title = "Appearance")
-            SettingsCard {
+            SettingsCustomBlock(position = ItemPosition.Top) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Theme", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(12.dp))
@@ -176,210 +194,218 @@ fun SettingsScreen(
                         }
                     }
                 }
-                SettingsDivider()
-                SettingsItem(
-                    icon = Icons.Filled.DarkMode,
-                    title = "AMOLED Black Mode",
-                    subtitle = "Use pure black background",
-                    onClick = { editSetting(SettingsKeys.AMOLED_BLACK, !settings.amoledBlack) },
-                    control = { DisplayOnlySwitch(checked = settings.amoledBlack) }
-                )
             }
+            Spacer(modifier = Modifier.height(3.dp))
+            SettingsItem(
+                icon = Icons.Filled.DarkMode,
+                title = "AMOLED Black",
+                subtitle = "Use pure black background",
+                position = ItemPosition.Bottom,
+                onClick = { editSetting(SettingsKeys.AMOLED_BLACK, !settings.amoledBlack) },
+                control = { DisplayOnlySwitch(checked = settings.amoledBlack) }
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
 
             SettingsCategoryTitle(title = "Counting Logic")
-            Card(
-                modifier = Modifier.fillMaxWidth().onGloballyPositioned { 
+            SettingsItem(
+                icon = Icons.Filled.Functions,
+                title = "MULTI-TAP",
+                subtitle = "Increase count by target value",
+                position = ItemPosition.Top,
+                modifier = Modifier.onGloballyPositioned { 
                     val yPos = it.positionInParent().y
                     if (abs(multiTapY - yPos) > 1f) multiTapY = yPos
-                }, 
-                shape = RoundedCornerShape(24.dp), 
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-            ) {
-                Box(modifier = Modifier.background(multiTapBlink.value)) {
-                    Column {
-                        SettingsItem(
-                            icon = Icons.Filled.Functions,
-                            title = "MULTI-TAP OPTION",
-                            subtitle = "Increase count by target value",
-                            onClick = { 
-                                val newState = !settings.multiTapEnabled
-                                editSetting(SettingsKeys.MULTI_TAP_ENABLED, newState)
-                                if (newState) editSetting(SettingsKeys.LOOP_MODE, false) 
-                            },
-                            control = { DisplayOnlySwitch(checked = settings.multiTapEnabled) }
-                        )
-                        
-                        AnimatedVisibility(visible = settings.multiTapEnabled) {
-                            Column(modifier = Modifier.padding(bottom = 16.dp)) {
-                                SettingsDivider()
-                                Text("Count per Tap", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
-                                
-                                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                                    
-                                    val multiOptions = (1..10).toList()
-                                    SingleChoiceSegmentedButtonRow {
-                                        multiOptions.forEachIndexed { index, value ->
-                                            val isSelected = settings.multiplier == value
-                                            SegmentedButton(
-                                                selected = isSelected,
-                                                onClick = { editSetting(SettingsKeys.MULTIPLIER, value) },
-                                                shape = SegmentedButtonDefaults.itemShape(index = index, count = multiOptions.size + 1)
-                                            ) { 
-                                                val scale by animateFloatAsState(if (isSelected) 1.1f else 1f, spring(0.7f, 400f), label = "")
-                                                Text("${value}x", modifier = Modifier.scale(scale), fontFamily = TTRoundsFont, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) 
-                                            }
-                                        }
-                                        val isCustom = !multiOptions.contains(settings.multiplier)
+                },
+                highlightColor = multiTapBlink.value,
+                onClick = { 
+                    val newState = !settings.multiTapEnabled
+                    editSetting(SettingsKeys.MULTI_TAP_ENABLED, newState)
+                    if (newState) editSetting(SettingsKeys.LOOP_MODE, false) 
+                },
+                control = { DisplayOnlySwitch(checked = settings.multiTapEnabled) },
+                expandedContent = {
+                    AnimatedVisibility(visible = settings.multiTapEnabled) {
+                        Column(modifier = Modifier.padding(bottom = 16.dp)) {
+                            Text("Count per Tap", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
+                            
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                                val multiOptions = (1..10).toList()
+                                SingleChoiceSegmentedButtonRow {
+                                    multiOptions.forEachIndexed { index, value ->
+                                        val isSelected = settings.multiplier == value
                                         SegmentedButton(
-                                            selected = isCustom,
-                                            onClick = { showCustomMultiDialog = true },
-                                            shape = SegmentedButtonDefaults.itemShape(index = multiOptions.size, count = multiOptions.size + 1)
+                                            selected = isSelected,
+                                            onClick = { editSetting(SettingsKeys.MULTIPLIER, value) },
+                                            shape = SegmentedButtonDefaults.itemShape(index = index, count = multiOptions.size + 1)
                                         ) { 
-                                            val scale by animateFloatAsState(if (isCustom) 1.05f else 1f, spring(0.7f, 400f), label = "")
-                                            Text(if (isCustom) "${settings.multiplier}x" else "+ Custom", modifier = Modifier.scale(scale), fontFamily = TTRoundsFont, fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium) 
+                                            val scale by animateFloatAsState(if (isSelected) 1.1f else 1f, spring(0.7f, 400f), label = "")
+                                            Text("${value}x", modifier = Modifier.scale(scale), fontFamily = TTRoundsFont, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) 
                                         }
+                                    }
+                                    val isCustom = !multiOptions.contains(settings.multiplier)
+                                    SegmentedButton(
+                                        selected = isCustom,
+                                        onClick = { showCustomMultiDialog = true },
+                                        shape = SegmentedButtonDefaults.itemShape(index = multiOptions.size, count = multiOptions.size + 1)
+                                    ) { 
+                                        val scale by animateFloatAsState(if (isCustom) 1.05f else 1f, spring(0.7f, 400f), label = "")
+                                        Text(if (isCustom) "${settings.multiplier}x" else "+ Custom", modifier = Modifier.scale(scale), fontFamily = TTRoundsFont, fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium) 
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
+            )
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth().onGloballyPositioned { 
+            Spacer(modifier = Modifier.height(3.dp))
+            
+            SettingsItem(
+                icon = Icons.Filled.AllInclusive,
+                title = "LOOP MODE",
+                subtitle = "Reset at limit",
+                position = ItemPosition.Bottom,
+                modifier = Modifier.onGloballyPositioned { 
                     val yPos = it.positionInParent().y
                     if (abs(loopModeY - yPos) > 1f) loopModeY = yPos
-                }, 
-                shape = RoundedCornerShape(24.dp), 
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-            ) {
-                Box(modifier = Modifier.background(loopModeBlink.value)) {
-                    Column {
-                        SettingsItem(
-                            icon = Icons.Filled.AllInclusive,
-                            title = "LOOP MODE",
-                            subtitle = "Reset at limit",
-                            onClick = { 
-                                val newState = !settings.loopMode
-                                editSetting(SettingsKeys.LOOP_MODE, newState)
-                                if (newState) editSetting(SettingsKeys.MULTI_TAP_ENABLED, false) 
-                            },
-                            control = { DisplayOnlySwitch(checked = settings.loopMode) }
-                        )
-                        
-                        AnimatedVisibility(visible = settings.loopMode) {
-                            Column(modifier = Modifier.padding(bottom = 16.dp)) {
-                                SettingsDivider()
-                                SettingsItem(
-                                    icon = Icons.Filled.FastForward,
-                                    title = "KEEP COUNTING",
-                                    subtitle = "Don't reset, just keep counting",
-                                    onClick = { editSetting(SettingsKeys.CONTINUE_AFTER_LIMIT, !settings.continueAfterLimit) },
-                                    control = { DisplayOnlySwitch(checked = settings.continueAfterLimit) }
-                                )
+                },
+                highlightColor = loopModeBlink.value,
+                onClick = { 
+                    val newState = !settings.loopMode
+                    editSetting(SettingsKeys.LOOP_MODE, newState)
+                    if (newState) editSetting(SettingsKeys.MULTI_TAP_ENABLED, false) 
+                },
+                control = { DisplayOnlySwitch(checked = settings.loopMode) },
+                expandedContent = {
+                    AnimatedVisibility(visible = settings.loopMode) {
+                        Column(modifier = Modifier.padding(bottom = 16.dp)) {
+                            SubSettingsItem(
+                                icon = Icons.Rounded.FastForward,
+                                title = "KEEP COUNTING",
+                                subtitle = "Don't reset, just keep counting",
+                                onClick = { editSetting(SettingsKeys.CONTINUE_AFTER_LIMIT, !settings.continueAfterLimit) },
+                                control = { DisplayOnlySwitch(checked = settings.continueAfterLimit) }
+                            )
 
-                                SettingsDivider()
-                                Text("Limit Target", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
-                                
-                                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                                    val intervals = listOf(10, 50, 100)
-                                    SingleChoiceSegmentedButtonRow {
-                                        intervals.forEachIndexed { index, value ->
-                                            val isSelected = settings.loopInterval == value
-                                            SegmentedButton(
-                                                selected = isSelected,
-                                                onClick = { editSetting(SettingsKeys.LOOP_INTERVAL, value) },
-                                                shape = SegmentedButtonDefaults.itemShape(index = index, count = intervals.size + 1)
-                                            ) { 
-                                                val scale by animateFloatAsState(if (isSelected) 1.05f else 1f, spring(0.7f, 400f), label = "")
-                                                Text("$value Taps", modifier = Modifier.scale(scale), fontFamily = TTRoundsFont, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) 
-                                            }
-                                        }
-                                        val isCustom = !intervals.contains(settings.loopInterval)
+                            Text("Limit Target", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
+                            
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                                val intervals = listOf(10, 50, 100)
+                                SingleChoiceSegmentedButtonRow {
+                                    intervals.forEachIndexed { index, value ->
+                                        val isSelected = settings.loopInterval == value
                                         SegmentedButton(
-                                            selected = isCustom,
-                                            onClick = { showCustomLoopDialog = true },
-                                            shape = SegmentedButtonDefaults.itemShape(index = intervals.size, count = intervals.size + 1)
+                                            selected = isSelected,
+                                            onClick = { editSetting(SettingsKeys.LOOP_INTERVAL, value) },
+                                            shape = SegmentedButtonDefaults.itemShape(index = index, count = intervals.size + 1)
                                         ) { 
-                                            val scale by animateFloatAsState(if (isCustom) 1.05f else 1f, spring(0.7f, 400f), label = "")
-                                            Text(if (isCustom) "${settings.loopInterval} Taps" else "+ Custom", modifier = Modifier.scale(scale), fontFamily = TTRoundsFont, fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium) 
+                                            val scale by animateFloatAsState(if (isSelected) 1.05f else 1f, spring(0.7f, 400f), label = "")
+                                            Text("$value Taps", modifier = Modifier.scale(scale), fontFamily = TTRoundsFont, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) 
                                         }
+                                    }
+                                    val isCustom = !intervals.contains(settings.loopInterval)
+                                    SegmentedButton(
+                                        selected = isCustom,
+                                        onClick = { showCustomLoopDialog = true },
+                                        shape = SegmentedButtonDefaults.itemShape(index = intervals.size, count = intervals.size + 1)
+                                    ) { 
+                                        val scale by animateFloatAsState(if (isCustom) 1.05f else 1f, spring(0.7f, 400f), label = "")
+                                        Text(if (isCustom) "${settings.loopInterval} Taps" else "+ Custom", modifier = Modifier.scale(scale), fontFamily = TTRoundsFont, fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium) 
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
 
             SettingsCategoryTitle(title = "Controls")
-            SettingsCard {
-                SettingsItem(icon = Icons.AutoMirrored.Filled.VolumeUp, title = "VOICE COUNT", subtitle = "Speak numbers aloud", onClick = { editSetting(SettingsKeys.SOUND, !settings.isSoundEnabled) }, control = { DisplayOnlySwitch(checked = settings.isSoundEnabled) })
-                
-                AnimatedVisibility(visible = settings.isSoundEnabled) {
-                    Column(modifier = Modifier.padding(bottom = 16.dp)) {
-                        SettingsDivider()
-                        Text("Voice Language", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
-                        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                            
-                            val languageOptions = listOf("en" to "English", "hi" to "Hindi", "es" to "Spanish", "fr" to "French", "de" to "German")
-                            SingleChoiceSegmentedButtonRow {
-                                languageOptions.forEachIndexed { index, pair ->
-                                    val isSelected = settings.ttsLanguage == pair.first
-                                    SegmentedButton(
-                                        selected = isSelected,
-                                        onClick = { editSetting(SettingsKeys.TTS_LANGUAGE, pair.first) },
-                                        shape = SegmentedButtonDefaults.itemShape(index = index, count = languageOptions.size)
-                                    ) { 
-                                        val scale by animateFloatAsState(if (isSelected) 1.05f else 1f, spring(0.7f, 400f), label = "")
-                                        Text(pair.second, modifier = Modifier.scale(scale), fontFamily = TTRoundsFont, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) 
+            SettingsItem(
+                icon = Icons.Rounded.RecordVoiceOver, 
+                title = "VOICE COUNT", 
+                subtitle = "Speak numbers aloud", 
+                position = ItemPosition.Top,
+                onClick = { editSetting(SettingsKeys.SOUND, !settings.isSoundEnabled) }, 
+                control = { DisplayOnlySwitch(checked = settings.isSoundEnabled) },
+                expandedContent = {
+                    AnimatedVisibility(visible = settings.isSoundEnabled) {
+                        Column(modifier = Modifier.padding(bottom = 16.dp)) {
+                            Text("Voice Language", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                                val languageOptions = listOf("en" to "English", "hi" to "Hindi", "es" to "Spanish", "fr" to "French", "de" to "German")
+                                SingleChoiceSegmentedButtonRow {
+                                    languageOptions.forEachIndexed { index, pair ->
+                                        val isSelected = settings.ttsLanguage == pair.first
+                                        SegmentedButton(
+                                            selected = isSelected,
+                                            onClick = { editSetting(SettingsKeys.TTS_LANGUAGE, pair.first) },
+                                            shape = SegmentedButtonDefaults.itemShape(index = index, count = languageOptions.size)
+                                        ) { 
+                                            val scale by animateFloatAsState(if (isSelected) 1.05f else 1f, spring(0.7f, 400f), label = "")
+                                            Text(pair.second, modifier = Modifier.scale(scale), fontFamily = TTRoundsFont, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) 
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-                
-                SettingsDivider()
-                SettingsItem(icon = Icons.Filled.Vibration, title = "VIBRATION", subtitle = "Haptic pulse on tap", onClick = { editSetting(SettingsKeys.VIBRATION, !settings.isVibrationEnabled) }, control = { DisplayOnlySwitch(checked = settings.isVibrationEnabled) })
-                SettingsDivider()
-                SettingsItem(icon = Icons.Filled.AddCircle, title = "VOLUME KEYS", subtitle = "Count using hardware buttons", onClick = { editSetting(SettingsKeys.VOLUME_KEY, !settings.volumeBtnEnabled) }, control = { DisplayOnlySwitch(checked = settings.volumeBtnEnabled) })
-            }
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            SettingsItem(
+                icon = Icons.Rounded.Vibration, 
+                title = "USE VIBRATION", 
+                subtitle = "Haptic pulse on tap", 
+                position = ItemPosition.Middle,
+                onClick = { editSetting(SettingsKeys.VIBRATION, !settings.isVibrationEnabled) }, 
+                control = { DisplayOnlySwitch(checked = settings.isVibrationEnabled) }
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            SettingsItem(
+                icon = Icons.Rounded.PhonelinkRing, 
+                title = "VOLUME KEYS", 
+                subtitle = "Count using hardware buttons", 
+                position = ItemPosition.Bottom,
+                onClick = { editSetting(SettingsKeys.VOLUME_KEY, !settings.volumeBtnEnabled) }, 
+                control = { DisplayOnlySwitch(checked = settings.volumeBtnEnabled) }
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
+            
             SettingsCategoryTitle(title = "Other")
-            SettingsCard {
-                SettingsItem(icon = Icons.Filled.Lightbulb, title = "SCREEN AWAKE", subtitle = "Prevent display dimming", onClick = { editSetting(SettingsKeys.SCREEN_AWAKE, !settings.isKeepScreenOn) }, control = { DisplayOnlySwitch(checked = settings.isKeepScreenOn) })
-                SettingsDivider()
-                // <-- CHANGED THIS ITEM -->
-                SettingsItem(
-                    icon = Icons.Filled.Info, 
-                    title = "ABOUT", 
-                    subtitle = "Version, License & Developer Info", 
-                    onClick = onAboutNavigate,
-                    control = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Open About",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-            }
+            SettingsItem(
+                icon = Icons.Filled.Lightbulb, 
+                title = "SCREEN AWAKE", 
+                subtitle = "Prevent display dimming", 
+                position = ItemPosition.Top,
+                onClick = { editSetting(SettingsKeys.SCREEN_AWAKE, !settings.isKeepScreenOn) }, 
+                control = { DisplayOnlySwitch(checked = settings.isKeepScreenOn) }
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            SettingsItem(
+                icon = Icons.Rounded.Info, 
+                title = "ABOUT", 
+                subtitle = "Version, License & Developer Info", 
+                position = ItemPosition.Bottom,
+                onClick = onAboutNavigate,
+                control = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "Open About",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            )
         }
 
         if (showCustomMultiDialog) {
             SleekMorphingDialog(
                 title = "Custom Multiplier",
-                icon = Icons.Filled.Functions,
+                icon = Icons.Rounded.Functions,
                 maxLength = 3,
                 onDismiss = { showCustomMultiDialog = false },
                 onSave = { value -> val p = value.toIntOrNull(); if (p != null && p > 0) editSetting(SettingsKeys.MULTIPLIER, p); showCustomMultiDialog = false }
@@ -389,12 +415,127 @@ fun SettingsScreen(
         if (showCustomLoopDialog) {
             SleekMorphingDialog(
                 title = "Custom Limit",
-                icon = Icons.Filled.AllInclusive,
+                icon = Icons.Rounded.Loop,
                 maxLength = 9,
                 onDismiss = { showCustomLoopDialog = false },
                 onSave = { value -> val p = value.toIntOrNull(); if (p != null && p > 0) editSetting(SettingsKeys.LOOP_INTERVAL, p); showCustomLoopDialog = false }
             )
         }
+    }
+}
+
+@Composable
+fun SettingsCustomBlock(position: ItemPosition, content: @Composable ColumnScope.() -> Unit) {
+    val baseTop = if (position == ItemPosition.Top || position == ItemPosition.Single) 24.dp else 4.dp
+    val baseBottom = if (position == ItemPosition.Bottom || position == ItemPosition.Single) 24.dp else 4.dp
+    
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = baseTop, topEnd = baseTop, bottomStart = baseBottom, bottomEnd = baseBottom))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+    ) {
+        content()
+    }
+}
+
+@Composable
+fun SettingsItem(
+    icon: ImageVector, 
+    title: String, 
+    subtitle: String, 
+    position: ItemPosition = ItemPosition.Single,
+    modifier: Modifier = Modifier, 
+    highlightColor: Color = Color.Transparent,
+    control: @Composable (() -> Unit)? = null, 
+    onClick: (() -> Unit)? = null,
+    expandedContent: @Composable (ColumnScope.() -> Unit)? = null
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed = interactionSource.collectIsPressedAsState().value && onClick != null
+
+    val baseTop = if (position == ItemPosition.Top || position == ItemPosition.Single) 24.dp else 4.dp
+    val baseBottom = if (position == ItemPosition.Bottom || position == ItemPosition.Single) 24.dp else 4.dp
+
+    val ts by animateDpAsState(if (isPressed) 16.dp else baseTop, SettingsBouncySpring, label = "")
+    val te by animateDpAsState(if (isPressed) 16.dp else baseTop, SettingsBouncySpring, label = "")
+    val bs by animateDpAsState(if (isPressed) 16.dp else baseBottom, SettingsBouncySpring, label = "")
+    val be by animateDpAsState(if (isPressed) 16.dp else baseBottom, SettingsBouncySpring, label = "")
+
+    val cardBg by animateColorAsState(
+        if (isPressed) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), 
+        SettingsColorTween, label = ""
+    )
+
+    val iconRadius by animateDpAsState(if (isPressed) 12.dp else 20.dp, SettingsBouncySpring, label = "")
+    val iconBg by animateColorAsState(if (isPressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), SettingsColorTween, label = "")
+    val iconTint by animateColorAsState(if (isPressed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary, SettingsColorTween, label = "")
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(ts.coerceAtLeast(0.dp), te.coerceAtLeast(0.dp), bs.coerceAtLeast(0.dp), be.coerceAtLeast(0.dp)))
+            .background(highlightColor)
+            .background(cardBg)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = interactionSource, indication = null, onClick = onClick) else Modifier)
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp), 
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(iconRadius.coerceAtLeast(0.dp))).background(iconBg), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = iconTint)
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Black, fontFamily = TTRoundsFont, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (control != null) { Box(modifier = Modifier.padding(start = 8.dp)) { control() } }
+        }
+        if (expandedContent != null) {
+            expandedContent()
+        }
+    }
+}
+
+@Composable
+fun SubSettingsItem(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit, control: @Composable () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed = interactionSource.collectIsPressedAsState().value
+
+    val iconRadius by animateDpAsState(if (isPressed) 8.dp else 12.dp, SettingsBouncySpring, label = "")
+    val iconBg by animateColorAsState(if (isPressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), SettingsColorTween, label = "")
+    val iconTint by animateColorAsState(if (isPressed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary, SettingsColorTween, label = "")
+
+    val rowRadius by animateDpAsState(if (isPressed) 20.dp else 8.dp, SettingsBouncySpring, label = "")
+    val rowBg by animateColorAsState(if (isPressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent, SettingsColorTween, label = "")
+    val rowScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.96f else 1f, 
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 800f), 
+        label = ""
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp) 
+            .scale(rowScale)
+            .clip(RoundedCornerShape(rowRadius.coerceAtLeast(0.dp)))
+            .background(rowBg)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp), 
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.size(32.dp).clip(RoundedCornerShape(iconRadius.coerceAtLeast(0.dp))).background(iconBg), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = iconTint)
+        }
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = TTRoundsFont, color = MaterialTheme.colorScheme.onSurface)
+            Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Box(modifier = Modifier.padding(start = 8.dp)) { control() }
     }
 }
 
@@ -418,15 +559,16 @@ fun SleekMorphingDialog(title: String, icon: ImageVector, maxLength: Int, onDism
     }
 
     Dialog(onDismissRequest = { closeDialog(onDismiss) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val safeRadius = cornerRadius.coerceAtLeast(0.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.75f)
                 .scale(scale)
                 .alpha(alpha)
                 .imePadding()
-                .clip(RoundedCornerShape(cornerRadius))
+                .clip(RoundedCornerShape(safeRadius))
                 .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(cornerRadius))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(safeRadius))
         ) {
             Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) { 
                 Box(modifier = Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
@@ -449,23 +591,9 @@ fun SleekMorphingDialog(title: String, icon: ImageVector, maxLength: Int, onDism
                 Spacer(modifier = Modifier.height(20.dp))
                 
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = { closeDialog { onSave(customValue) } },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 4.dp, bottomEnd = 4.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
-                    ) { Text("SAVE", fontFamily = TTRoundsFont, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
-
+                    MorphingDialogButton(text = "SAVE", isTop = true) { closeDialog { onSave(customValue) } }
                     Spacer(modifier = Modifier.height(4.dp))
-
-                    Button(
-                        onClick = { closeDialog(onDismiss) },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
-                    ) { Text("CANCEL", fontFamily = TTRoundsFont, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    MorphingDialogButton(text = "CANCEL", isTop = false) { closeDialog(onDismiss) }
                 }
             }
         }
@@ -473,15 +601,71 @@ fun SleekMorphingDialog(title: String, icon: ImageVector, maxLength: Int, onDism
 }
 
 @Composable
+fun MorphingDialogButton(text: String, isTop: Boolean, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    
+    val baseTopRadius = if (isTop) 20.dp else 4.dp
+    val baseBottomRadius = if (isTop) 4.dp else 20.dp
+    
+    val ts by animateDpAsState(if (isPressed) 12.dp else baseTopRadius, SettingsBouncySpring, label = "")
+    val te by animateDpAsState(if (isPressed) 12.dp else baseTopRadius, SettingsBouncySpring, label = "")
+    val bs by animateDpAsState(if (isPressed) 12.dp else baseBottomRadius, SettingsBouncySpring, label = "")
+    val be by animateDpAsState(if (isPressed) 12.dp else baseBottomRadius, SettingsBouncySpring, label = "")
+    
+    val bg by animateColorAsState(if (isPressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, SettingsColorTween, label = "")
+    val txt by animateColorAsState(if (isPressed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer, SettingsColorTween, label = "")
+    
+    val shape = RoundedCornerShape(
+        topStart = ts.coerceAtLeast(0.dp), 
+        topEnd = te.coerceAtLeast(0.dp), 
+        bottomStart = bs.coerceAtLeast(0.dp), 
+        bottomEnd = be.coerceAtLeast(0.dp)
+    )
+    
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, fontFamily = TTRoundsFont, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = txt)
+    }
+}
+
+@Composable
 fun ThemeMockupCard(name: String, isSelected: Boolean, primaryColor: Color, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    
+    val currentRadius by animateDpAsState(if (isPressed) 24.dp else 12.dp, SettingsBouncySpring, label = "")
+    val shape = RoundedCornerShape(currentRadius.coerceAtLeast(0.dp))
+    
+    val defaultBg = if (isSelected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+    val activeBg by animateColorAsState(if (isPressed) MaterialTheme.colorScheme.primaryContainer else defaultBg, SettingsColorTween, label = "")
+    
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isPressed -> MaterialTheme.colorScheme.primary
+            isSelected -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        },
+        animationSpec = SettingsColorTween,
+        label = ""
+    )
+
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
                 .size(width = 70.dp, height = 110.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (isSelected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
-                .border(2.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha=0.5f), RoundedCornerShape(12.dp))
-                .clickable(onClick = onClick)
+                .clip(shape)
+                .background(activeBg)
+                .border(2.dp, borderColor, shape)
+                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
                 .padding(8.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -525,35 +709,4 @@ fun DisplayOnlySwitch(checked: Boolean) {
 @Composable
 fun SettingsCategoryTitle(title: String) {
     Text(text = title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = TTRoundsFont, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
-}
-
-@Composable
-fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)), content = content)
-}
-
-@Composable
-fun SettingsItem(icon: ImageVector, title: String, subtitle: String, modifier: Modifier = Modifier, control: @Composable (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(16.dp), 
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-        }
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Black, fontFamily = TTRoundsFont, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (control != null) { Box(modifier = Modifier.padding(start = 8.dp)) { control() } }
-    }
-}
-
-@Composable
-fun SettingsDivider() {
-    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 }
