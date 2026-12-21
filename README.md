@@ -61,9 +61,7 @@ While the app is simple to use, it is built on a robust, modern Android architec
 ---
 
 ## 🚀 Download & Installation
-
-1. **Get it on Google Play:** *(Add Play Store Link Here)*
-2. **Direct APK Download:** Go to the [Releases](../../releases) tab to download the latest `.apk` file.
+**Direct APK Download:** Go to the [Releases](../../releases) tab to download the latest `.apk` file.
 
 **Manual Build:**
 ```bash
